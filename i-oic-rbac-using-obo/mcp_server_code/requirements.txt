@@ -1,5 +1,5 @@
-fastmcp>=4.0.10
-fastapi>=0.142.2
-uvicorn>=0.54.0
+fastmcp>=4.2.9
+fastapi>=0.168.0
+uvicorn>=0.56.0
 pyjwt>=2.15.1
-cryptography>=50.0.2
+cryptography>=51.0.1
