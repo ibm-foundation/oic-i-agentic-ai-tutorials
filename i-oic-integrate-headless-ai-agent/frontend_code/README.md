@@ -6,7 +6,7 @@
 - This is PoC quality code not meant to be deployed as-is in Production.
 - Clearly, it can be improved.
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+This project uses [Vite](https://vite.dev/) with React (requires Node.js 20.19+ or 22.12+).
 
 ### Install the Packages
 ```bash

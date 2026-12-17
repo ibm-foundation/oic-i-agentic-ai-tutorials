@@ -5,60 +5,22 @@
   "dependencies": {
     "@carbon/icons-react": "^11.89.0",
     "@carbon/react": "^1.117.0",
-    "cra-template": "1.3.0",
     "eventsource-parser": "^4.1.1",
-    "glob": "^14.0.3",
-    "js-yaml": "^5.4.2",
-    "node-forge": "^1.4.2",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "react-icons": "^5.7.0",
     "react-markdown": "^10.1.0",
-    "react-syntax-highlighter": "^16.1.1",
-    "web-vitals": "^6.2.2"
+    "react-syntax-highlighter": "^16.1.1"
   },
   "scripts": {
-    "start": "react-scripts start",
-    "build": "react-scripts build",
-    "test": "react-scripts test",
-    "eject": "react-scripts eject"
-  },
-  "eslintConfig": {
-    "extends": [
-      "react-app",
-      "react-app/jest"
-    ]
-  },
-  "browserslist": {
-    "production": [
-      ">0.2%",
-      "not dead",
-      "not op_mini all"
-    ],
-    "development": [
-      "last 1 chrome version",
-      "last 1 firefox version",
-      "last 1 safari version"
-    ]
-  },
-  "overrides": {
-    "form-data": "^3.0.5",
-    "prismjs": "^1.29.0",
-    "nth-check": "^2.0.1",
-    "qs": ">=6.16.0",
-    "underscore": ">=1.13.8",
-    "svgo": ">=4.1.0",
-    "postcss-selector-parser": ">=7.1.6",
-    "postcss": ">=8.5.23",
-    "serialize-javascript": ">=7.1.2",
-    "webpack-dev-server": ">=6.0.0",
-    "uuid": ">=14.0.2",
-    "@tootallnate/once": ">=3.0.1",
-    "argparse": "^2.0.1",
-    "launch-editor": ">=2.14.2",
-    "css-what": ">=8.1.0"
+    "start": "vite",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
   },
   "devDependencies": {
-    "react-scripts": "^5.0.1"
-  }
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.4"
+  },
+  "type": "module"
 }
