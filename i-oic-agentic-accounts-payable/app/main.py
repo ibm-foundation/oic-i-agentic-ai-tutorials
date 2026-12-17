@@ -3,6 +3,7 @@
     uvicorn app.main:app --reload --port 8000
 """
 
+import logging
 import threading
 import time
 from collections import Counter
@@ -16,6 +17,8 @@ from app import config, mail, pipeline, store
 from scripts.demo_data import INVOICES, OTHER_DOCUMENTS, RECEIPTS, employee_email
 
 STATIC = Path(__file__).parent / "static"
+logger = logging.getLogger(__name__)
+
 app = FastAPI(title="Agentic Accounts Payable · watsonx Orchestrate", version="3.0.0")
 store.init()
 
@@ -39,7 +42,8 @@ def status():
             try:
                 return fn()
             except Exception as exc:
-                return {"connected": False, "error": str(exc)[:160]}
+                logger.exception("Status probe failed")
+                return {"connected": False, "error": "Connection check failed; see server logs"}
         _status_cache["value"] = {
             "wxo": probe(pipeline.wxo.ping),
             "odoo": probe(pipeline.odoo.ping),
@@ -132,8 +136,9 @@ async def create_document(file: UploadFile | None = File(None), sample: str | No
             raise HTTPException(400, f"{file.filename}: unsupported file type. Use PDF, PNG, JPG or TIFF.")
         try:
             return pipeline.submit(await file.read(), file.filename, "upload", {"sender": submitted_by} if submitted_by else {})
-        except pipeline.UnreadableDocument as exc:
-            raise HTTPException(400, str(exc))
+        except pipeline.UnreadableDocument:
+            logger.exception("Unreadable document: %s", Path(file.filename).name)
+            raise HTTPException(400, "The file could not be opened. Check it isn't corrupt or password-protected.")
     if sample:
         path = next((p for p in config.SAMPLES_DIR.iterdir() if p.name == Path(sample).name), None)
         if not path:
@@ -163,10 +168,12 @@ def document_file(doc_id: int):
 def _action(fn, *args, **kw):
     try:
         return fn(*args, **kw)
-    except ValueError as exc:
-        raise HTTPException(409, str(exc))
-    except Exception as exc:
-        raise HTTPException(502, str(exc)[:300])
+    except ValueError:
+        logger.exception("Action rejected")
+        raise HTTPException(409, "Action not allowed in the document's current state")
+    except Exception:
+        logger.exception("Action failed")
+        raise HTTPException(502, "Action failed; see server logs")
 
 
 @app.post("/api/documents/{doc_id}/approve")

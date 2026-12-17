@@ -70,7 +70,7 @@ def configure_company():
         "zip": BUYER["zip"], "state_id": state_id(BUYER["state"]), "country_id": india_id(),
         "email": BUYER["email"], "l10n_in_tds_feature": True,  # TDS withheld at payment time
     })
-    print(f"  {BUYER['name']} · GSTIN {BUYER['gstin']}")
+    print(f"  {BUYER['name']} · GSTIN [REDACTED]")
 
 
 def tag(name):
@@ -106,7 +106,7 @@ def upsert_vendors():
             except OdooError:
                 odoo.call("res.partner.bank", "create", {**bank_vals, "clearing_label_id": clearing[0]})
         v["odoo_id"] = pid
-        print(f"  {v['name']} (#{pid}) · {v['gstin']} · TDS={v['tds'] or '—'} · e-invoice={v['einvoice']}")
+        print(f"  {v['name']} (#{pid}) · GSTIN [REDACTED] · TDS={v['tds'] or '—'} · e-invoice={v['einvoice']}")
 
 
 def upsert_products():
@@ -181,7 +181,7 @@ def upsert_employees():
             ids[e["key"]] = found[0]["id"]
         else:
             ids[e["key"]] = odoo.call("hr.employee", "create", vals)
-        print(f"  {e['name']:<14} {e['job']:<22} card {'··' + e['card'] if e['card'] else '—'}")
+        print(f"  {e['name']:<14} {e['job']:<22} card {'[REDACTED]' if e['card'] else '—'}")
 
 
 def upsert_expense_products():

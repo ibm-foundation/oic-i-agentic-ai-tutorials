@@ -456,7 +456,7 @@ async function viewDetail(view, id) {
   if (processing) { poll(async () => { const n = await api(`/api/documents/${id}`); if (n.status !== "processing" || n.timeline.length !== d.timeline.length || n.stage !== d.stage) viewDetail(view, id); }, 2000); return; }
   const tabs = { controls: () => controlsTab(checks), data: () => (isInv ? dataTab(inv, ext.payment_nature) : docDataTab(rec, type, c)),
     match: () => matchTab(c), audit: () => auditTab(d) };
-  const show = (t) => { detailTab = t; $$("#dtabs button").forEach((b) => b.classList.toggle("active", b.dataset.t === t)); $("#dtab-body").innerHTML = tabs[t](); bindFieldHover(d); };
+  const show = (t) => { if (!Object.hasOwn(tabs, t)) return; detailTab = t; $$("#dtabs button").forEach((b) => b.classList.toggle("active", b.dataset.t === t)); $("#dtab-body").innerHTML = tabs[t](); bindFieldHover(d); };
   $$("#dtabs button").forEach((b) => (b.onclick = () => show(b.dataset.t)));
   show(tabList.some(([k]) => k === detailTab) ? detailTab : tabList[0][0]);
   const ask = { expense_receipt: `Show the expense claims for ${emp?.name || "this employee"} and explain any policy exception.`,
