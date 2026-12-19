@@ -29,9 +29,11 @@ TOOLS = ["watsonxdata-list-schemas", "watsonxdata-list-tables", "watsonxdata-des
 ORCH = os.getenv("ORCH", str(HERE.parent / ".venv" / "bin" / "orchestrate"))
 
 
-def run(args: list[str], secret: str | None = None, check: bool = True) -> int:
-    shown = " ".join(shlex.quote(a) for a in args)
-    print("$ orchestrate " + (shown.replace(secret, "****") if secret else shown))
+def run(args: list[str], secret: bool = False, check: bool = True) -> int:
+    if secret:
+        print("$ orchestrate [command line hidden: contains credentials]")
+    else:
+        print("$ orchestrate " + " ".join(shlex.quote(a) for a in args))
     rc = subprocess.run([ORCH, *args]).returncode
     if check and rc:
         sys.exit(rc)
@@ -59,7 +61,7 @@ def main() -> None:
 
     if not listed("env", env_name):
         run(["env", "add", "-n", env_name, "-u", url, "--type", "ibm_iam"])
-    run(["env", "activate", env_name, "--api-key", key], secret=key)
+    run(["env", "activate", env_name, "--api-key", key], secret=True)
 
     basic = "Basic " + base64.b64encode(f"{s.wxd_user}:{s.api_key}".encode()).decode()
     if not listed("connections", CONNECTION):
@@ -68,7 +70,7 @@ def main() -> None:
         run(["connections", "configure", "-a", CONNECTION, "--env", env, "--type", "team", "--kind", "key_value"],
             check=False)
         run(["connections", "set-credentials", "-a", CONNECTION, "--env", env,
-             "-e", f"authorization={basic}", "-e", f"authinstanceid={s.wxd_crn}"], secret=basic)
+             "-e", f"authorization={basic}", "-e", f"authinstanceid={s.wxd_crn}"], secret=True)
 
     run(["toolkits", "remove", "-n", TOOLKIT], check=False)
     run(["toolkits", "add", "--kind", "mcp", "--name", TOOLKIT,
