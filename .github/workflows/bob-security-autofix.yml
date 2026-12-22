@@ -168,6 +168,8 @@ jobs:
         run: |
           # Bob's tools can only access files inside the workspace, so keep its inputs/outputs here.
           # The folder is left out of the commit with a git pathspec in the final step.
+          WORK="$GITHUB_WORKSPACE/.bob-work"
+          echo "WORK=$WORK" >> "$GITHUB_ENV"
           mkdir -p "$WORK"
           cp "$RUNNER_TEMP/issue.md" "$WORK/issue.md"
 
