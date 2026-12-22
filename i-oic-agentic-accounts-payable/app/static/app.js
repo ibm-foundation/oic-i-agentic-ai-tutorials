@@ -179,7 +179,9 @@ function route() {
   $$(".side-nav a[data-route]").forEach((a) => a.classList.toggle("active", a.dataset.route === page));
   const view = $("#view");
   window.scrollTo(0, 0);
-  ({ overview: viewOverview, invoices: arg ? () => viewDetail(view, +arg) : () => viewInvoices(view), assistant: viewAssistant, governance: viewGovernance }[page] || viewOverview)(view);
+  const routes = { overview: viewOverview, invoices: arg ? () => viewDetail(view, +arg) : () => viewInvoices(view), assistant: viewAssistant, governance: viewGovernance };
+  const handler = Object.hasOwn(routes, page) && typeof routes[page] === "function" ? routes[page] : viewOverview;
+  handler(view);
 }
 window.addEventListener("hashchange", route);
 

@@ -13,7 +13,6 @@ What it does, in order (each step prints the ADK command it runs):
 
 import base64
 import os
-import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -30,10 +29,8 @@ ORCH = os.getenv("ORCH", str(HERE.parent / ".venv" / "bin" / "orchestrate"))
 
 
 def run(args: list[str], secret: bool = False, check: bool = True) -> int:
-    if secret:
-        print("$ orchestrate [command line hidden: contains credentials]")
-    else:
-        print("$ orchestrate " + " ".join(shlex.quote(a) for a in args))
+    # Arguments can carry credentials (API key, Basic auth header), so the command line is never logged.
+    print("$ orchestrate [command line hidden: may contain credentials]")
     rc = subprocess.run([ORCH, *args]).returncode
     if check and rc:
         sys.exit(rc)

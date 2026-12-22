@@ -38,15 +38,16 @@ _status_cache: dict = {"at": 0.0, "value": None}
 @app.get("/api/status")
 def status():
     if time.time() - _status_cache["at"] > 60 or not _status_cache["value"]:
-        def probe(fn):
+        def probe(fn, fields):
             try:
-                return fn()
-            except Exception as exc:
+                info = fn()
+            except Exception:
                 logger.exception("Status probe failed")
                 return {"connected": False, "error": "Connection check failed; see server logs"}
+            return {"connected": True, **{k: info[k] for k in fields}}
         _status_cache["value"] = {
-            "wxo": probe(pipeline.wxo.ping),
-            "odoo": probe(pipeline.odoo.ping),
+            "wxo": probe(pipeline.wxo.ping, ("region",)),
+            "odoo": probe(pipeline.odoo.ping, ("url", "company")),
             "gmail": {"connected": mail.configured(), "user": config.GMAIL_USER},
         }
         _status_cache["at"] = time.time()

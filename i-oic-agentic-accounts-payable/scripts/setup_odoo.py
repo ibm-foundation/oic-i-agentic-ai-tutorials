@@ -181,7 +181,7 @@ def upsert_employees():
             ids[e["key"]] = found[0]["id"]
         else:
             ids[e["key"]] = odoo.call("hr.employee", "create", vals)
-        print(f"  {e['name']:<14} {e['job']:<22} card {'[REDACTED]' if e['card'] else '—'}")
+        print(f"  employee {len(ids)}/{len(EMPLOYEES)} upserted · card [REDACTED]")
 
 
 def upsert_expense_products():
