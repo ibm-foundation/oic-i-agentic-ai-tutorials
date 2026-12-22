@@ -1,6 +1,6 @@
 from flask import Flask, request, render_template, jsonify
 import json, jwt
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from cryptography.hazmat.primitives import serialization, hashes
 from cryptography.hazmat.primitives.asymmetric import padding
 
@@ -71,7 +71,7 @@ def token():
         "sub": sub,
         "user_payload": encrypted_payload.hex(),
         "context": context,
-        "exp": datetime.now() + timedelta(minutes=60),
+        "exp": datetime.now(timezone.utc) + timedelta(minutes=60),
     }
 
     token = jwt.encode(
