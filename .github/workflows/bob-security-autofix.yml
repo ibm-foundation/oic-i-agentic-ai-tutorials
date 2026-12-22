@@ -7,7 +7,7 @@ name: Bob Security Auto-Fix
 # Triggers:
 #   - issues opened/reopened by a bot with the notification title
 #   - a bot comment on such an issue (the OSPO bot comments "Alert Changes" when alerts are added)
-#   - schedule: Monday and Thursday 06:00 UTC, processes every open notification issue
+#   - schedule: Monday, Wednesday and Saturday 06:00 UTC, processes every open notification issue
 #   - manual run with an issue number
 #
 # Required secret: BOB_API_KEY (Bob API key, scope "Inference")
@@ -20,7 +20,7 @@ on:
   issue_comment:
     types: [created]
   schedule:
-    - cron: '0 6 * * 1,4'
+    - cron: '0 6 * * 1,3,6'
     - cron: '1 4 22 12 *' # TEMPORARY one-off test run (Dec 22, 04:01 UTC) - remove after testing
   workflow_dispatch:
     inputs:
