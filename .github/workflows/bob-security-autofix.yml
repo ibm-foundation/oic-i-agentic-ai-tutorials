@@ -163,29 +163,37 @@ jobs:
           npm install --registry=https://registry.npmjs.org/ --allow-scripts=@officecli/officecli -g @ibm/bob
           bob --version
 
+      - name: Stage Bob working files inside the workspace
+        if: steps.issue.outputs.proceed == 'true'
+        run: |
+          # Bob's tools can only access files inside the workspace, so keep its inputs/outputs here.
+          # The folder is left out of the commit with a git pathspec in the final step.
+          mkdir -p "$WORK"
+          cp "$RUNNER_TEMP/issue.md" "$WORK/issue.md"
+
       - name: Fetch currently open alerts (best effort)
         if: steps.issue.outputs.proceed == 'true'
         run: |
           gh api "repos/$GITHUB_REPOSITORY/code-scanning/alerts?state=open&per_page=100" --paginate \
             --jq '.[] | {rule: .rule.id, severity: .rule.security_severity_level, file: .most_recent_instance.location.path, startLine: .most_recent_instance.location.start_line, message: .most_recent_instance.message.text}' \
-            > "$RUNNER_TEMP/code-scanning-alerts.jsonl" 2> "$RUNNER_TEMP/code-scanning.err" \
-            || echo "Could not read code scanning alerts: $(cat "$RUNNER_TEMP/code-scanning.err")"
+            > "$WORK/code-scanning-alerts.jsonl" 2> "$WORK/code-scanning.err" \
+            || echo "Could not read code scanning alerts: $(cat "$WORK/code-scanning.err")"
           gh api "repos/$GITHUB_REPOSITORY/dependabot/alerts?state=open&per_page=100" --paginate \
             --jq '.[] | {number, severity: .security_advisory.severity, cve: .security_advisory.cve_id, ghsa: .security_advisory.ghsa_id, package: .dependency.package.name, ecosystem: .dependency.package.ecosystem, manifest: .dependency.manifest_path, patched: .security_vulnerability.first_patched_version.identifier}' \
-            > "$RUNNER_TEMP/dependabot-alerts.jsonl" 2> "$RUNNER_TEMP/dependabot.err" \
-            || echo "Could not read Dependabot alerts: $(cat "$RUNNER_TEMP/dependabot.err")"
-          touch "$RUNNER_TEMP/code-scanning-alerts.jsonl" "$RUNNER_TEMP/dependabot-alerts.jsonl"
+            > "$WORK/dependabot-alerts.jsonl" 2> "$WORK/dependabot.err" \
+            || echo "Could not read Dependabot alerts: $(cat "$WORK/dependabot.err")"
+          touch "$WORK/code-scanning-alerts.jsonl" "$WORK/dependabot-alerts.jsonl"
 
       - name: Run Bob Shell
         if: steps.issue.outputs.proceed == 'true'
         run: |
-          cat > "$RUNNER_TEMP/prompt.txt" <<EOF
+          cat > "$WORK/prompt.txt" <<EOF
           You are fixing security alerts in this repository. Follow .github/security-fix-playbook.md exactly.
 
           Inputs:
-          - Notification issue #$ISSUE_NUMBER with the OSPO bot's comments, latest comment last: $RUNNER_TEMP/issue.md
-          - Currently open Dependabot alerts (live): $RUNNER_TEMP/dependabot-alerts.jsonl
-          - Currently open CodeQL alerts with file/line (live): $RUNNER_TEMP/code-scanning-alerts.jsonl
+          - Notification issue #$ISSUE_NUMBER with the OSPO bot's comments, latest comment last: $WORK/issue.md
+          - Currently open Dependabot alerts (live): $WORK/dependabot-alerts.jsonl
+          - Currently open CodeQL alerts with file/line (live): $WORK/code-scanning-alerts.jsonl
           Some earlier alerts in the issue may already be fixed. Read the LATEST bot comment and the live alert files to
           decide what REMAINS, and fix only what remains. Earlier alerts that no longer appear in the live files are done.
           If a live file is empty because it could not be read, fall back to the alerts in the issue body.
@@ -194,27 +202,34 @@ jobs:
           1. Address EVERY remaining Dependabot and CodeQL alert. Do not skip any, even if a "Fix PR" link exists. Policy is ZERO vulnerabilities: if no patched version exists, replace the package with a safe alternative or remove it, and change the code as needed so the vulnerable package is no longer used (see the playbook).
           2. Edit files in the working tree only. Do NOT run git commit, git push, or create PRs.
           3. Verify your changes where feasible (lockfile resolves, syntax/import check, existing tests for touched code).
-          4. Write a commit message in the playbook format to $RUNNER_TEMP/commit-msg.txt. It MUST contain the line "Addresses #$ISSUE_NUMBER".
-          5. Write a Markdown summary to $RUNNER_TEMP/summary.md with one row per remaining alert (every alert must appear) in two sections: "Fixed" (alert -> change -> file) and "Needs manual review" (last resort only: alert -> everything tried -> why it still could not be fixed). If nothing remained, say so.
-          6. Write $RUNNER_TEMP/status.txt containing exactly one word: ALL_FIXED if every remaining alert is fixed (or nothing remained) and "Needs manual review" is empty; otherwise PARTIAL.
+          4. Write a commit message in the playbook format to $WORK/commit-msg.txt. It MUST contain the line "Addresses #$ISSUE_NUMBER".
+          5. Write a Markdown summary to $WORK/summary.md with one row per remaining alert (every alert must appear) in two sections: "Fixed" (alert -> change -> file) and "Needs manual review" (last resort only: alert -> everything tried -> why it still could not be fixed). If nothing remained, say so.
+          6. Write $WORK/status.txt containing exactly one word: ALL_FIXED if every remaining alert is fixed (or nothing remained) and "Needs manual review" is empty; otherwise PARTIAL.
           EOF
-          bob run --trust --accept-license --max-turns 150 --format pretty "$(cat "$RUNNER_TEMP/prompt.txt")"
+          bob run --trust --accept-license --max-turns 150 --format pretty "$(cat "$WORK/prompt.txt")"
 
       - name: Commit, push, merge, comment and close
         if: steps.issue.outputs.proceed == 'true'
         run: |
-          STATUS=$(tr -d '[:space:]' < "$RUNNER_TEMP/status.txt" 2>/dev/null || echo PARTIAL)
+          # Bob must have produced a summary and a status. Otherwise fail instead of merging
+          # or posting a misleading comment (see the "Run Bob Shell" step log).
+          if [ ! -s "$WORK/summary.md" ] || [ ! -s "$WORK/status.txt" ]; then
+            echo "::error::Bob did not write summary.md and status.txt; nothing was pushed, merged or commented."
+            exit 1
+          fi
+
+          STATUS=$(tr -d '[:space:]' < "$WORK/status.txt" 2>/dev/null || echo PARTIAL)
           PR_URL=""
 
-          if [ -n "$(git status --porcelain)" ]; then
+          if [ -n "$(git status --porcelain -- . ':!.bob-work')" ]; then
             BRANCH="bob/security-fix-issue-$ISSUE_NUMBER"
             git config user.name "bob-security-autofix[bot]"
             git config user.email "bob-security-autofix@users.noreply.github.com"
             git checkout -B "$BRANCH"
-            git add -A
+            git add -A -- . ':!.bob-work'
 
-            if [ -s "$RUNNER_TEMP/commit-msg.txt" ] && grep -q "Addresses #$ISSUE_NUMBER" "$RUNNER_TEMP/commit-msg.txt"; then
-              git commit -F "$RUNNER_TEMP/commit-msg.txt"
+            if [ -s "$WORK/commit-msg.txt" ] && grep -q "Addresses #$ISSUE_NUMBER" "$WORK/commit-msg.txt"; then
+              git commit -F "$WORK/commit-msg.txt"
             else
               git commit -m "fix(security): resolve alerts from OSPO notification" \
                          -m "Addresses #$ISSUE_NUMBER"
@@ -226,19 +241,19 @@ jobs:
               echo
               echo "This PR is merged automatically right after it is opened."
               echo
-              cat "$RUNNER_TEMP/summary.md" 2>/dev/null || echo "_No summary produced._"
+              cat "$WORK/summary.md" 2>/dev/null || echo "_No summary produced._"
               echo
               echo "Addresses #$ISSUE_NUMBER"
-            } > "$RUNNER_TEMP/pr-body.md"
+            } > "$WORK/pr-body.md"
 
             EXISTING=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
             if [ -n "$EXISTING" ]; then
-              gh pr edit "$EXISTING" --body-file "$RUNNER_TEMP/pr-body.md"
+              gh pr edit "$EXISTING" --body-file "$WORK/pr-body.md"
               PR_URL=$(gh pr view "$EXISTING" --json url --jq .url)
             else
               PR_URL=$(gh pr create --base "${{ github.event.repository.default_branch }}" --head "$BRANCH" \
                 --title "fix(security): Bob auto-fix for OSPO notification #$ISSUE_NUMBER" \
-                --body-file "$RUNNER_TEMP/pr-body.md" --label security)
+                --body-file "$WORK/pr-body.md" --label security)
             fi
             gh pr review --approve "$PR_URL" || echo "Approval skipped (own PR cannot be approved by the same actor)."
             gh pr merge --squash --admin "$PR_URL"
@@ -256,15 +271,15 @@ jobs:
               echo "No code changes were needed in this run."
             fi
             echo
-            cat "$RUNNER_TEMP/summary.md" 2>/dev/null || echo "_No summary produced._"
+            cat "$WORK/summary.md" 2>/dev/null || echo "_No summary produced._"
             echo
             if [ "$STATUS" = "ALL_FIXED" ]; then
               echo "✅ All alerts are fixed. Closing this issue."
             else
               echo "⚠️ Some alerts still need attention (see \"Needs manual review\"). This issue stays open; the next scheduled run will retry."
             fi
-          } > "$RUNNER_TEMP/issue-comment.md"
-          gh issue comment "$ISSUE_NUMBER" --body-file "$RUNNER_TEMP/issue-comment.md"
+          } > "$WORK/issue-comment.md"
+          gh issue comment "$ISSUE_NUMBER" --body-file "$WORK/issue-comment.md"
 
           # Close the issue when everything is fixed
           if [ "$STATUS" = "ALL_FIXED" ]; then
