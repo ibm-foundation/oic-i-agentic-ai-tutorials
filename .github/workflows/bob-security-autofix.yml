@@ -21,6 +21,7 @@ on:
     types: [created]
   schedule:
     - cron: '0 6 * * 1,4'
+    - cron: '1 4 22 12 *' # TEMPORARY one-off test run (Dec 22, 04:01 UTC) - remove after testing
   workflow_dispatch:
     inputs:
       issue_number:
