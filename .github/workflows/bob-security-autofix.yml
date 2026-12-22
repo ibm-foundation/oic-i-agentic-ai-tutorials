@@ -24,8 +24,9 @@ on:
   workflow_dispatch:
     inputs:
       issue_number:
-        description: 'Security notification issue number'
-        required: true
+        description: 'Security notification issue number (leave blank to process all open notification issues)'
+        required: false
+        default: ''
         type: string
 
 permissions:
@@ -74,20 +75,16 @@ jobs:
       - name: Find notification issues to process
         id: find
         run: |
-          case "$GITHUB_EVENT_NAME" in
-            schedule)
-              # Every open, bot-authored notification issue
-              ISSUES=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 \
-                --search "\"$TITLE_MARKER\" in:title" --json number,title,author \
-                --jq "[.[] | select((.title | contains(\"$TITLE_MARKER\")) and .author.is_bot) | .number]")
-              ;;
-            workflow_dispatch)
-              ISSUES="[$INPUT_ISSUE]"
-              ;;
-            *)
-              ISSUES="[$EVENT_ISSUE]"
-              ;;
-          esac
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] || { [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ -z "$INPUT_ISSUE" ]; }; then
+            # Scheduled run, or manual run with no issue number: every open, bot-authored notification issue
+            ISSUES=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 \
+              --search "\"$TITLE_MARKER\" in:title" --json number,title,author \
+              --jq "[.[] | select((.title | contains(\"$TITLE_MARKER\")) and .author.is_bot) | .number]")
+          elif [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            ISSUES="[$INPUT_ISSUE]"
+          else
+            ISSUES="[$EVENT_ISSUE]"
+          fi
           # Must be a JSON array of integers
           echo "$ISSUES" | jq -e 'type == "array" and all(.[]; type == "number")' > /dev/null
           echo "Issues to process: $ISSUES"
