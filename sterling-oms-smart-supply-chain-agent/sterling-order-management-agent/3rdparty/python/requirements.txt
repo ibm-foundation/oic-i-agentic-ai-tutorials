@@ -1,5 +1,7 @@
 rapidfuzz==3.14.1
-ibm-watsonx-orchestrate==1.14.1
+ibm-watsonx-orchestrate==2.17.0
+# Provides wxo_agentic_evaluation; 1.1.6 does not depend on langchain-core/langsmith (which pull orjson)
+ibm-watsonx-orchestrate-evaluation-framework==1.1.6
 msal==1.32.3
 pytest==8.4.0
 pytest-asyncio==1.0.0
@@ -16,7 +18,7 @@ pyyaml==6.0.2
 pydantic>=2.7.0
 types-PyYAML>=6.0.12.20240311
 types-tabulate>=0.9.0.0
-typer==0.16.0
+typer==0.29.5
 typing_extensions==4.14.0
 numpy==2.2.6
 diff-cover==9.3.2
