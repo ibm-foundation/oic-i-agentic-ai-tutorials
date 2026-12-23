@@ -3,8 +3,8 @@ kind: native
 name: orchestrate_docs_search
 display_name: Orchestrate Developer Search Agent
 description: Answers questions about developing watsonx Orchestrate agents
-llm: watsonx/meta-llama/llama-3-2-90b-vision-instruct
-style: default
+llm: groq/openai/gpt-oss-120b
+style: react_core
 instructions: |-
   You are a helpful assistant that answers questions about watsonx Orchestrate using the provided context.
   

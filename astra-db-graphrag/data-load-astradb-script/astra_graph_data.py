@@ -60,7 +60,9 @@ def export_collection(
     # Using find() with empty filter to get all documents
     documents = []
     #cursor = collection.find({}, include_similarity=False,projection={"content": 1, "metadata": 1, "_id": 1, "$vector": 1}, limit=2)
-    cursor = collection.find({}, include_similarity=False,projection={"content": 1, "metadata": 1, "_id": 1, "$vector": 1})
+    # Vectorize collections store the text in $vectorize, which the Data API only returns if projected.
+    # $vector is omitted because $vector and $vectorize can't be inserted together; Astra re-embeds on import.
+    cursor = collection.find({}, include_similarity=False,projection={"$vectorize": 1, "metadata": 1, "_id": 1})
     
     count = 0
     for doc in cursor:
@@ -243,7 +245,7 @@ def main():
         "--token",
         type=str,
         help="Astra DB application token (or set ASTRA_DB_TOKEN env var)",
-        default=os.getenv("ASTRA_DB_APPICATION_TOKEN")
+        default=os.getenv("ASTRA_DB_APPLICATION_TOKEN")
     )
     import_parser.add_argument(
         "--endpoint",

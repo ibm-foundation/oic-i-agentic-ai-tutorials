@@ -1,12 +1,11 @@
-from ibm_watsonx_orchestrate.agent_builder.tools import tool, ToolPermission
-from ibm_watsonx_orchestrate.run import connections
-from ibm_watsonx_orchestrate.agent_builder.connections import ConnectionType, ExpectedCredentials
-from langchain_astradb import AstraDBVectorStore
-from langchain_ibm import WatsonxEmbeddings
+from typing import List
 from graph_retriever.strategies import Eager
+from ibm_watsonx_orchestrate.agent_builder.connections import ConnectionType, ExpectedCredentials
+from ibm_watsonx_orchestrate.agent_builder.tools import ToolPermission, tool
+from ibm_watsonx_orchestrate.run import connections
+from langchain_astradb import AstraDBVectorStore
 from langchain_graph_retriever import GraphRetriever
 from pydantic import BaseModel, Field
-from typing import List
 
 class RAGSearchResults(BaseModel):
     """
@@ -15,14 +14,11 @@ class RAGSearchResults(BaseModel):
     context_data: str | None = Field(description="Context data for the question")
     document_titles: List[str] | None = Field(description="A list of document titles")
 
-@tool(name="orchestrate_rag_tool", 
+@tool(name="orchestrate_rag_tool",
       permission=ToolPermission.READ_ONLY,
       expected_credentials=[
           ExpectedCredentials(
             app_id = "astradb",
-            type = ConnectionType.KEY_VALUE),
-          ExpectedCredentials(
-            app_id = "watsonx",
             type = ConnectionType.KEY_VALUE)
         ]
 )
@@ -34,27 +30,16 @@ def doc_search_rag(question:str) -> RAGSearchResults:
     """
 
     astradb_conn = connections.key_value("astradb")
-    watsonx_conn = connections.key_value("watsonx")
 
     ASTRA_DB_API_ENDPOINT = astradb_conn['ASTRA_DB_API_ENDPOINT']
     ASTRA_DB_APPLICATION_TOKEN = astradb_conn['ASTRA_DB_APPLICATION_TOKEN']
-    WATSONX_APIKEY = watsonx_conn['WATSONX_APIKEY']
-    WATSONX_PROJECT_ID = watsonx_conn['WATSONX_PROJECT_ID']
-    
-    embeddings = WatsonxEmbeddings(
-        model_id="ibm/granite-embedding-278m-multilingual",
-        url="https://us-south.ml.cloud.ibm.com",
-        apikey=WATSONX_APIKEY,
-        project_id=WATSONX_PROJECT_ID,
-    )
 
     COLLECTION = "wxo_docs"
     vectorstore = AstraDBVectorStore(
-        embedding=embeddings,
         collection_name=COLLECTION,
-        pre_delete_collection=False,
         api_endpoint=ASTRA_DB_API_ENDPOINT,
         token=ASTRA_DB_APPLICATION_TOKEN,
+        autodetect_collection=True,
     )
 
     # Request up to 10 results, all from semantic search
