@@ -7,9 +7,13 @@ name: Bob Security Auto-Fix
 # Triggers:
 #   - issues opened/reopened by a bot with the notification title
 #   - a bot comment on such an issue (the OSPO bot comments "Alert Changes" when alerts are added)
-#   - schedule: Monday, Wednesday and Saturday 06:00 UTC, processes every open notification issue.
+#   - schedule: Monday, Tuesday, Thursday, Friday and Saturday 06:00 UTC, processes every open notification issue.
 #     If there are none but the repo still has open Dependabot / CodeQL alerts, those are fixed too
 #     (matrix value 0 = repo-wide alerts, no notification issue to comment on or close).
+#     If there is nothing to fix at all, a quick health check still runs: secrets, token access/expiry, alert APIs,
+#     playbook and a real Bob answer.
+#   - any failure in the pipeline (or a failed Bob health check) opens a GitHub issue assigned to ahmed-azraq
+#     (or comments on the already-open one), so a broken pipeline is noticed before a real alert needs it.
 #   - manual run with an issue number, or blank for the same behavior as the schedule
 #
 # Required secret: BOB_API_KEY (Bob API key, scope "Inference")
@@ -22,7 +26,7 @@ on:
   issue_comment:
     types: [created]
   schedule:
-    - cron: '0 6 * * 1,3,6'
+    - cron: '0 6 * * 1,2,4,5,6'
   workflow_dispatch:
     inputs:
       issue_number:
@@ -330,4 +334,133 @@ jobs:
           # Close the issue when everything is fixed
           if [ "$STATUS" = "ALL_FIXED" ]; then
             gh issue close "$ISSUE_NUMBER" --reason completed
+          fi
+
+  # Nothing to fix: still exercise the key parts of the pipeline (secrets, token access and expiry, alert APIs,
+  # playbook, Bob install and a real Bob answer) so a break is found on a quiet day, not on the day a real
+  # alert needs fixing. Only cheap checks, no fixing; the whole job takes about a minute. Then end.
+  health-check:
+    needs: find
+    if: needs.find.result == 'success' && needs.find.outputs.issues == '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      BOB_API_KEY: ${{ secrets.BOB_API_KEY }}
+      # No fallback to GITHUB_TOKEN here: the autofix job needs the PAT (the org blocks GITHUB_TOKEN PRs).
+      GH_TOKEN: ${{ secrets.SECURITY_FIX_TOKEN }}
+    steps:
+      # Sparse, shallow checkout of .github only: proves checkout works and the playbook exists, in seconds.
+      - name: Checkout (playbook only)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: .github
+          fetch-depth: 1
+          token: ${{ secrets.SECURITY_FIX_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Check secrets, token, alert APIs and playbook
+        run: |
+          FAIL=0
+          fail() { echo "::error::$1"; FAIL=1; }
+
+          [ -n "$BOB_API_KEY" ] || fail "BOB_API_KEY secret is not set."
+          [ -f .github/security-fix-playbook.md ] || fail ".github/security-fix-playbook.md is missing from the default branch."
+
+          if [ -z "$GH_TOKEN" ]; then
+            fail "SECURITY_FIX_TOKEN secret is not set."
+          else
+            # Token is valid and can see the repo; autofix needs push (and admin for 'gh pr merge --admin').
+            if PERMS=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.permissions' 2>&1); then
+              [ "$(echo "$PERMS" | jq -r .push)" = "true" ] || fail "SECURITY_FIX_TOKEN has no push access to $GITHUB_REPOSITORY."
+              [ "$(echo "$PERMS" | jq -r .admin)" = "true" ] || echo "::warning::SECURITY_FIX_TOKEN has no admin access; 'gh pr merge --admin' may fail."
+            else
+              fail "SECURITY_FIX_TOKEN cannot read $GITHUB_REPOSITORY (expired or revoked?): $PERMS"
+            fi
+
+            # Expiry: renew the PAT before it dies (header is only sent for PATs)
+            EXP=$(gh api -i /user 2>/dev/null | grep -i '^github-authentication-token-expiration:' | cut -d' ' -f2- | tr -d '\r' || true)
+            if [ -n "$EXP" ]; then
+              if EXP_TS=$(date -u -d "$EXP" +%s 2>/dev/null); then
+                DAYS=$(( (EXP_TS - $(date -u +%s)) / 86400 ))
+                echo "SECURITY_FIX_TOKEN expires: $EXP ($DAYS days left)"
+                [ "$DAYS" -ge 14 ] || fail "SECURITY_FIX_TOKEN expires in $DAYS days ($EXP). Renew it now."
+              fi
+            fi
+
+            # The find job swallows API errors and treats them as "0 alerts", so verify the APIs really answer.
+            gh api "repos/$GITHUB_REPOSITORY/dependabot/alerts?state=open&per_page=1" > /dev/null 2> api.err \
+              || fail "Cannot read Dependabot alerts: $(cat api.err)"
+            gh api "repos/$GITHUB_REPOSITORY/code-scanning/alerts?state=open&per_page=1" > /dev/null 2> api.err \
+              || fail "Cannot read CodeQL alerts: $(cat api.err)"
+          fi
+
+          exit $FAIL
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Bob Shell
+        run: |
+          npm install --registry=https://registry.npmjs.org/ --allow-scripts=@officecli/officecli -g @ibm/bob
+          bob --version
+
+      - name: Ask Bob for a known answer
+        run: |
+          set -o pipefail
+          # The expected word is not spelled out in the prompt, so echoing the prompt cannot pass the check.
+          # `bob run` exits 0 even when it fails, so the answer itself is verified.
+          timeout 300 bob run --trust --accept-license --max-turns 3 --format pretty \
+            "Reply with only the single uppercase word made by joining the two parts 'PO' and 'NG'. Do not use any tools." \
+            2>&1 | tee bob-health.log
+          if ! grep -q 'PONG' bob-health.log; then
+            echo "::error::Bob did not respond with the expected answer."
+            exit 1
+          fi
+          echo "Bob is responding fine. No alerts to fix; done."
+
+  # Open (or update) a GitHub issue when anything above failed, so pipeline problems are never silent.
+  report-failure:
+    needs: [find, autofix, health-check]
+    if: >-
+      always() &&
+      (needs.find.result == 'failure' || needs.autofix.result == 'failure' || needs.health-check.result == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      # GITHUB_TOKEN on purpose: a failure may be caused by an expired SECURITY_FIX_TOKEN.
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      FIND_RESULT: ${{ needs.find.result }}
+      AUTOFIX_RESULT: ${{ needs.autofix.result }}
+      HEALTH_RESULT: ${{ needs.health-check.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open or update the pipeline failure issue
+        run: |
+          MARKER='[Bob Security Auto-Fix] Pipeline failure'
+          {
+            echo "The **Bob Security Auto-Fix** workflow failed, so security alerts may not be fixed automatically."
+            echo
+            echo "- Run: $RUN_URL"
+            echo "- Trigger: \`$GITHUB_EVENT_NAME\`"
+            echo "- Time (UTC): $(date -u '+%Y-%m-%d %H:%M')"
+            echo
+            echo "| Job | Result |"
+            echo "|---|---|"
+            echo "| find (look for notification issues / alerts) | $FIND_RESULT |"
+            echo "| autofix (Bob fixes alerts) | $AUTOFIX_RESULT |"
+            echo "| health-check (secrets, token, alert APIs, playbook, Bob responds; runs when nothing to fix) | $HEALTH_RESULT |"
+            echo
+            echo "Common causes: expired or missing \`BOB_API_KEY\` / \`SECURITY_FIX_TOKEN\`, Bob not responding, Bob install failure, or a merge/push error. See the run log for details."
+          } > body.md
+
+          EXISTING=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 \
+            --search "\"$MARKER\" in:title" --json number,title \
+            --jq "[.[] | select(.title | contains(\"$MARKER\"))][0].number // empty")
+          if [ -n "$EXISTING" ]; then
+            gh issue comment "$EXISTING" --repo "$GITHUB_REPOSITORY" --body-file body.md
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$MARKER" \
+              --assignee ahmed-azraq --body-file body.md
           fi
