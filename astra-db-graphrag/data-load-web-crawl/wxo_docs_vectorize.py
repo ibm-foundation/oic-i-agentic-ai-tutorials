@@ -16,7 +16,7 @@ import asyncio
 import os
 import time
 from typing import AsyncIterator, Iterable
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 import aiohttp
 from bs4 import BeautifulSoup
@@ -117,7 +117,8 @@ def extract_links(html_input: BeautifulSoup, url: str) -> list[str]:
 
 def select_content(soup: BeautifulSoup, url: str) -> BeautifulSoup:
     """Locate the main content of the HTML according to the URL."""
-    if url.startswith("https://developer.watson-orchestrate.ibm.com"):
+    hostname = urlparse(url).hostname
+    if hostname == "developer.watson-orchestrate.ibm.com":
         return (
             soup.find("div", id="content-container")
             or soup.find("div", id="content-area")
@@ -125,7 +126,7 @@ def select_content(soup: BeautifulSoup, url: str) -> BeautifulSoup:
             or soup.find("main")
             or soup
         )
-    if "developer.ibm.com" in url:
+    if hostname == "developer.ibm.com":
         return (
             soup.find("section", class_="content-data")
             or soup.find("article")
