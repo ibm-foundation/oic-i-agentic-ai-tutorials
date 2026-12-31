@@ -508,7 +508,11 @@ jobs:
           (a) it matches an open alert in dependabot-alerts.jsonl (same package, and the manifest is in the PR's directory)
               and the PR's new version is >= the alert's patched version;
           (b) the OLD version (the "From" column of the table in the PR body, confirmed against the diff) is affected by a published
-              advisory (GHSA/CVE) that the NEW version fixes. Check with the OSV API, using one batched request per PR, e.g.
+              advisory (GHSA/CVE) that the NEW version fixes. The old version must be a version really in use: an exact pin
+              (== or an exact npm version) or a version resolved in a lockfile. A lower-bound or range specifier (>=1.2, ^1.2,
+              ~1.2, <3) only says what is allowed, not what is installed, so it is NOT evidence on its own; ignore it unless an
+              open alert (a) covers the package.
+              Check with the OSV API, using one batched request per PR, e.g.
               curl -s https://api.osv.dev/v1/querybatch -d '{"queries":[{"package":{"name":"axios","ecosystem":"npm"},"version":"1.22.0"}]}'
               (ecosystems: npm, PyPI), then confirm with https://api.osv.dev/v1/vulns/<id> that the new version is outside the affected range.
           Everything else (feature, minor or patch bumps with no advisory fixed) is NOT_SECURITY.
