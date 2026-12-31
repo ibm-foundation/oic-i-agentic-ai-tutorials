@@ -1,13 +1,21 @@
 name: Auto-Merge Dependabot Security PRs
 
-# Automatically approves and merges security-driven Dependabot PRs.
-# Closes non-security (routine version bump) PRs with an explanatory comment.
+# Automatically approves and merges Dependabot PRs ONLY when they are targeted security fixes:
+#   - security related (signals below), AND
+#   - limited in size: at most MAX_PACKAGES updated packages.
+# A big grouped bump (e.g. "187 updates") is never auto-merged, even if it mentions a CVE.
+#
+# This workflow never closes PRs. Anything it does not merge stays open and is reviewed by the
+# Bob Security Auto-Fix workflow (job dependabot-pr-review), which closes routine non-security PRs
+# after Bob Shell verifies them, and fixes the remaining alerts itself.
 #
 # Key design decisions (see AGENTS.md for full rationale):
-# - pull_request_target: reads workflow from main branch, not the PR branch,
-#   so fixes pushed to main apply to all open Dependabot PRs immediately.
+# - pull_request_target: reads workflow from main branch, not the PR branch. It never checks out or
+#   runs PR code, only gh CLI metadata calls. GitHub blocks this event on public repos by default
+#   (startup_failure), so the repo has an Actions policy allowing it for THIS workflow file only
+#   (Settings -> Actions -> Policies: "Allow pull_request_target for Dependabot auto-merge").
 # - Two-signal security detection via gh CLI only (no fetch-metadata action):
-#     1. 'security' label on the PR
+#     1. 'security' label on the PR (set by Dependabot security updates)
 #     2. CVE-YYYY-NNNNN or GHSA-* pattern found anywhere in the PR body
 #   Avoids dependabot/fetch-metadata which fails hard on grouped PRs ("N updates").
 # - --squash --admin: merges immediately without requiring branch protection rules.
@@ -20,12 +28,16 @@ permissions:
   contents: write
   pull-requests: write
 
+env:
+  # Largest number of updated packages that still counts as a "targeted" security fix
+  MAX_PACKAGES: 5
+
 jobs:
   auto-merge-security:
     runs-on: ubuntu-latest
     if: github.actor == 'dependabot[bot]'
     steps:
-      - name: Detect security signals
+      - name: Detect security signals and PR size
         id: security
         run: |
           # Signal 1: 'security' label on the PR
@@ -40,42 +52,41 @@ jobs:
             HAS_CVE_IN_BODY="false"
           fi
 
-          echo "has_label=$HAS_LABEL"            >> "$GITHUB_OUTPUT"
-          echo "has_cve_in_body=$HAS_CVE_IN_BODY" >> "$GITHUB_OUTPUT"
+          # Size: number of updated packages. Grouped PR titles say "with N updates"; a single-package
+          # PR has no such text (1). The body's package table rows are a cross-check; take the larger.
+          TITLE=$(gh pr view "$PR_URL" --json title --jq '.title' 2>/dev/null || echo "")
+          COUNT=$(echo "$TITLE" | grep -oE 'with [0-9]+ updates' | grep -oE '[0-9]+' || true)
+          COUNT=${COUNT:-1}
+          ROWS=$(echo "$BODY" | grep -cE '^\| \[' || true)
+          if [ "${ROWS:-0}" -gt "$COUNT" ]; then COUNT=$ROWS; fi
 
-          # Combined: any signal → is_security=true
+          echo "has_label=$HAS_LABEL, has_cve_in_body=$HAS_CVE_IN_BODY, packages=$COUNT (max $MAX_PACKAGES)"
+
           if [ "$HAS_LABEL" = "true" ] || [ "$HAS_CVE_IN_BODY" = "true" ]; then
-            echo "is_security=true" >> "$GITHUB_OUTPUT"
+            IS_SECURITY=true
           else
-            echo "is_security=false" >> "$GITHUB_OUTPUT"
+            IS_SECURITY=false
+          fi
+
+          if [ "$IS_SECURITY" = "true" ] && [ "$COUNT" -le "$MAX_PACKAGES" ]; then
+            echo "should_merge=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_merge=false" >> "$GITHUB_OUTPUT"
+            if [ "$IS_SECURITY" = "true" ]; then
+              echo "::notice::Security PR touches $COUNT packages (> $MAX_PACKAGES): not auto-merged, left for the Bob Security Auto-Fix workflow."
+            else
+              echo "::notice::Not a security PR: not merged. The Bob Security Auto-Fix workflow verifies and closes it."
+            fi
           fi
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Approve and merge security PR
-        if: steps.security.outputs.is_security == 'true'
+      - name: Approve and merge targeted security PR
+        if: steps.security.outputs.should_merge == 'true'
         run: |
           gh pr review --approve "$PR_URL"
           gh pr merge --squash --admin "$PR_URL"
-        env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Close non-security PR with comment
-        if: steps.security.outputs.is_security == 'false'
-        run: |
-          gh pr comment "$PR_URL" --body "$(cat <<'EOF'
-          Thanks, Dependabot! 🤖
-
-          This PR is a **routine version bump** with no associated CVE or security advisory, so it is being closed automatically per our policy.
-
-          **Why?** Routine upgrades carry compatibility risk and are reviewed manually as part of planned maintenance — not auto-merged.
-
-          **Security PRs** (those fixing a known CVE/GHSA, labelled \`security\`, or containing CVE references in the description) are merged automatically. To see open security alerts, visit the [Security tab](../../security/dependabot).
-          EOF
-          )"
-          gh pr close "$PR_URL"
         env:
           PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
