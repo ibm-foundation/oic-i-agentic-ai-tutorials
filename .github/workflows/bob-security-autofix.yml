@@ -551,7 +551,7 @@ jobs:
               echo
               echo "> $REASON"
               echo
-              echo "Security updates (fixing a known CVE/GHSA) are handled by the Bob Security Auto-Fix workflow and Dependabot security updates. Open alerts are listed in the [Security tab](../../security/dependabot)."
+              echo "Security updates (fixing a known CVE/GHSA) are handled by the Bob Security Auto-Fix workflow and Dependabot security updates. Open alerts are listed in the [Security tab]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/security)."
             } > "$WORK/close-comment.md"
             gh pr comment "$N" --repo "$GITHUB_REPOSITORY" --body-file "$WORK/close-comment.md"
             gh pr close "$N" --repo "$GITHUB_REPOSITORY"
