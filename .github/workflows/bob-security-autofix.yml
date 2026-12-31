@@ -474,7 +474,7 @@ jobs:
               --jq '.body = (.body[0:60000])' > "$WORK/prs/$N/meta.json"
             # Manifest changes only (lockfile diffs are huge and add nothing for this decision)
             gh api "repos/$GITHUB_REPOSITORY/pulls/$N/files" --paginate \
-              --jq '.[] | select(.filename | test("(^|/)(package\\.json|requirements[^/]*\\.txt|pyproject\\.toml)$")) | "### " + .filename + "\n" + (.patch // "(no patch)")' \
+              --jq '.[] | select(.filename | test("(^|/)(package\\.json|[^/]*requirements[^/]*\\.txt|pyproject\\.toml)$")) | "### " + .filename + "\n" + (.patch // "(no patch)")' \
               | head -c 200000 > "$WORK/prs/$N/manifest-changes.diff"
           done < "$WORK/candidates.txt"
 
